@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -83,6 +84,7 @@ import com.example.data.model.EpgProgramEntity
 import com.example.data.model.SyncState
 import com.example.ui.components.ChannelLogoBox
 import com.example.ui.components.LiveBadge
+import com.example.ui.components.LivePreviewPlayer
 import com.example.ui.components.QualityBadge
 import com.example.ui.components.formatRemaining
 import com.example.ui.components.formatTimeShort
@@ -392,7 +394,7 @@ private fun GuideHeroBanner(
     onToggleFavorite: () -> Unit,
     onSyncNow: () -> Unit
 ) {
-    val bannerHeight = if (isWide) 186.dp else 172.dp
+    val bannerHeight = if (isWide) 196.dp else 172.dp
     Box(
         modifier = Modifier
             .fillMaxWidth()
@@ -599,6 +601,17 @@ private fun GuideHeroBanner(
                                 style = MaterialTheme.typography.labelLarge
                             )
                         }
+                    }
+
+                    if (isWide) {
+                        Spacer(modifier = Modifier.width(16.dp))
+                        LivePreviewPlayer(
+                            channel = ch,
+                            onExpand = onPlay,
+                            modifier = Modifier
+                                .height(132.dp)
+                                .aspectRatio(16f / 9f)
+                        )
                     }
                 }
             } else {
