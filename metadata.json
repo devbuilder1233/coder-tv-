@@ -1,0 +1,6 @@
+{
+  "name": "WorldCast TV",
+  "description": "Free live TV streaming guide and electronic program guide with worldwide channels, real-time updates, and D-pad TV navigation.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
