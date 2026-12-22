@@ -47,12 +47,14 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -61,7 +63,9 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
+import kotlinx.coroutines.launch
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
@@ -112,14 +116,18 @@ fun GuideScreen(
     nowMs: Long,
     syncState: SyncState,
     epgSyncState: SyncState,
+    totalChannelCount: Int,
     onSelectCategory: (String) -> Unit,
     onFocusChannel: (String) -> Unit,
     onPlayChannel: (ChannelEntity) -> Unit,
     onToggleFavorite: (String) -> Unit,
     onSyncNow: () -> Unit,
+    onLoadMore: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val timelineScrollState = rememberScrollState()
+    val coroutineScope = rememberCoroutineScope()
+    val density = LocalDensity.current
     val totalTimelineWidth: Dp = (WINDOW_MINUTES * MINUTE_WIDTH_DP)
     val nowOffsetMinutes = ((nowMs - windowStartMs) / 60_000f).coerceIn(0f, WINDOW_MINUTES.toFloat())
     val nowLineOffsetDp: Dp = (nowOffsetMinutes * MINUTE_WIDTH_DP)
@@ -234,22 +242,39 @@ fun GuideScreen(
                         modifier = Modifier
                             .width(channelColWidth)
                             .fillMaxHeight()
-                            .padding(horizontal = 12.dp),
+                            .clickable {
+                                coroutineScope.launch {
+                                    val targetPx = with(density) { (nowLineOffsetDp - 36.dp).coerceAtLeast(0.dp).roundToPx() }
+                                    timelineScrollState.animateScrollTo(targetPx)
+                                }
+                            }
+                            .padding(horizontal = 10.dp),
                         contentAlignment = Alignment.CenterStart
                     ) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(
-                                imageVector = Icons.Rounded.Tv,
-                                contentDescription = null,
-                                tint = SignalCyan,
-                                modifier = Modifier.size(16.dp)
-                            )
-                            Spacer(modifier = Modifier.width(6.dp))
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Tv,
+                                    contentDescription = null,
+                                    tint = SignalCyan,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(
+                                    text = "${rows.size}/$totalChannelCount",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = TextSecondary,
+                                    maxLines = 1
+                                )
+                            }
                             Text(
-                                text = "CH · ${rows.size}",
-                                style = MaterialTheme.typography.labelMedium,
-                                color = TextSecondary,
-                                maxLines = 1
+                                text = "NOW",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = SignalCyan
                             )
                         }
                     }
@@ -325,6 +350,30 @@ fun GuideScreen(
                             onPlay = { onPlayChannel(row.channel) },
                             onToggleFavorite = { onToggleFavorite(row.channel.id) }
                         )
+                    }
+                    if (rows.size < totalChannelCount && rows.size < 2000) {
+                        item(key = "load_more_guide") {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(vertical = 14.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                OutlinedButton(
+                                    onClick = onLoadMore,
+                                    border = BorderStroke(1.dp, SignalCyan),
+                                    modifier = Modifier
+                                        .height(48.dp)
+                                        .testTag("guide_load_more_button")
+                                ) {
+                                    Text(
+                                        text = "Load More Channels (+150)",
+                                        style = MaterialTheme.typography.labelLarge,
+                                        color = SignalCyan
+                                    )
+                                }
+                            }
+                        }
                     }
                 }
             }

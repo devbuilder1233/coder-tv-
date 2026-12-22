@@ -391,7 +391,7 @@ fun SettingsScreen(
                                     color = TextPrimary
                                 )
                                 Text(
-                                    text = "Recommended for reliable, encrypted playback across Android devices.",
+                                    text = "Hide HTTP-only streams. Turn off to browse all worldwide channels (HTTPS streams are still preferred first).",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = TextSecondary
                                 )

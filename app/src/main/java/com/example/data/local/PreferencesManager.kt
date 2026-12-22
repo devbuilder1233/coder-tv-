@@ -16,7 +16,7 @@ import kotlinx.coroutines.flow.map
 private val Context.dataStore: DataStore<Preferences> by preferencesDataStore(name = "worldcast_prefs")
 
 data class UserPrefs(
-    val httpsOnly: Boolean = true,
+    val httpsOnly: Boolean = false,
     val epgUrl: String = EpgPresets.items.first().url,
     val customM3uUrl: String = "",
     val lastChannelSyncMs: Long = 0L,
@@ -39,7 +39,7 @@ class PreferencesManager(private val context: Context) {
         val savedAspect = prefs[Keys.ASPECT_MODE]
         val aspect = AspectMode.entries.firstOrNull { it.name == savedAspect } ?: AspectMode.FIT
         UserPrefs(
-            httpsOnly = prefs[Keys.HTTPS_ONLY] ?: true,
+            httpsOnly = prefs[Keys.HTTPS_ONLY] ?: false,
             epgUrl = prefs[Keys.EPG_URL] ?: EpgPresets.items.first().url,
             customM3uUrl = prefs[Keys.CUSTOM_M3U_URL] ?: "",
             lastChannelSyncMs = prefs[Keys.LAST_CHANNEL_SYNC] ?: 0L,

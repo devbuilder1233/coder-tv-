@@ -187,19 +187,31 @@ class XmltvParser(
         raw: String?,
         withTz: SimpleDateFormat,
         noTz: SimpleDateFormat
-    ): Long {
-        if (raw.isNullOrBlank()) return 0L
-        return try {
-            val cleaned = raw.trim()
-            if (cleaned.length >= 19 && (cleaned.contains('+') || cleaned.contains('-'))) {
-                withTz.parse(cleaned)?.time ?: 0L
-            } else if (cleaned.length >= 14) {
-                noTz.parse(cleaned.substring(0, 14))?.time ?: 0L
-            } else {
+    ): Long = Companion.parseXmltvTimestamp(raw, withTz, noTz)
+
+    companion object {
+        fun parseXmltvTimestamp(
+            raw: String?,
+            withTz: SimpleDateFormat = SimpleDateFormat("yyyyMMddHHmmss Z", Locale.US).apply {
+                timeZone = TimeZone.getTimeZone("UTC")
+            },
+            noTz: SimpleDateFormat = SimpleDateFormat("yyyyMMddHHmmss", Locale.US).apply {
+                timeZone = TimeZone.getTimeZone("UTC")
+            }
+        ): Long {
+            if (raw.isNullOrBlank()) return 0L
+            return try {
+                val cleaned = raw.trim()
+                if (cleaned.length >= 19 && (cleaned.contains('+') || cleaned.contains('-'))) {
+                    withTz.parse(cleaned)?.time ?: 0L
+                } else if (cleaned.length >= 14) {
+                    noTz.parse(cleaned.substring(0, 14))?.time ?: 0L
+                } else {
+                    0L
+                }
+            } catch (_: Exception) {
                 0L
             }
-        } catch (_: Exception) {
-            0L
         }
     }
 }

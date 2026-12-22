@@ -309,11 +309,13 @@ private fun TabContent(
             nowMs = nowMs,
             syncState = syncState,
             epgSyncState = epgSyncState,
+            totalChannelCount = syncStats.channelCount,
             onSelectCategory = viewModel::selectCategory,
             onFocusChannel = viewModel::focusGuideChannel,
             onPlayChannel = viewModel::playChannel,
             onToggleFavorite = viewModel::toggleFavorite,
-            onSyncNow = { viewModel.syncChannels(autoTriggerEpg = true) }
+            onSyncNow = { viewModel.syncChannels(autoTriggerEpg = true) },
+            onLoadMore = viewModel::loadMoreGuideRows
         )
         NavTab.CHANNELS -> ChannelsScreen(
             channels = filteredChannels,
@@ -322,12 +324,14 @@ private fun TabContent(
             selectedCategory = selectedCategory,
             selectedCountry = selectedCountry,
             searchQuery = searchQuery,
+            totalChannelCount = syncStats.channelCount,
             onSearchChange = viewModel::updateSearchQuery,
             onSelectCategory = viewModel::selectCategory,
             onClearCountry = { viewModel.selectCountry("") },
             onClearAllFilters = viewModel::clearFilters,
             onPlayChannel = viewModel::playChannel,
-            onToggleFavorite = viewModel::toggleFavorite
+            onToggleFavorite = viewModel::toggleFavorite,
+            onLoadMore = viewModel::loadMoreChannels
         )
         NavTab.WORLD -> CountriesScreen(
             countries = countries,

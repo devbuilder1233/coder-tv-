@@ -59,6 +59,19 @@ class TvRepository(
 
     suspend fun getCachedChannelCount(): Int = dao.getChannelCount()
 
+    suspend fun getUserPrefsSnapshot(): UserPrefs = prefsManager.prefsFlow.first()
+
+    suspend fun seedStarterChannelsIfEmpty() {
+        if (dao.getChannelCount() > 0) return
+        val seed = com.example.data.model.StarterChannels.buildSeedData()
+        dao.replaceCatalog(
+            channels = seed.channels,
+            streams = seed.streams,
+            countries = seed.countries,
+            categories = seed.categories
+        )
+    }
+
     suspend fun getChannelById(id: String): ChannelEntity? = dao.getChannelById(id)
 
     suspend fun getStreamsForChannel(channelId: String): List<StreamEntity> {

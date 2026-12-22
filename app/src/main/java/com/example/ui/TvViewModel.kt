@@ -79,6 +79,12 @@ class TvViewModel(application: Application) : AndroidViewModel(application) {
     private val _nowMs = MutableStateFlow(System.currentTimeMillis())
     val nowMs: StateFlow<Long> = _nowMs.asStateFlow()
 
+    private val _channelLimit = MutableStateFlow(400)
+    val channelLimit: StateFlow<Int> = _channelLimit.asStateFlow()
+
+    private val _guideLimit = MutableStateFlow(150)
+    val guideLimit: StateFlow<Int> = _guideLimit.asStateFlow()
+
     private val _featuredChannelId = MutableStateFlow<String?>(null)
 
     private val _playerState = MutableStateFlow(PlayerState())
@@ -133,16 +139,17 @@ class TvViewModel(application: Application) : AndroidViewModel(application) {
         userPrefs,
         _selectedCountry,
         _selectedCategory,
-        debouncedQuery
-    ) { prefs, country, category, query ->
-        FilterParams(prefs.httpsOnly, country, category, query)
+        debouncedQuery,
+        _channelLimit
+    ) { prefs, country, category, query, limit ->
+        FilterParams(prefs.httpsOnly, country, category, query, limit)
     }.flatMapLatest { params ->
         repository.observeFilteredChannels(
             httpsOnly = params.httpsOnly,
             country = params.country,
             category = params.category,
             query = params.query,
-            limit = 220
+            limit = params.limit
         )
     }
 
@@ -170,12 +177,13 @@ class TvViewModel(application: Application) : AndroidViewModel(application) {
         filteredChannelsFlow,
         epgProgramsFlow,
         repository.favoriteIds,
-        _nowMs
-    ) { channels, programs, favIds, now ->
+        _nowMs,
+        _guideLimit
+    ) { channels, programs, favIds, now, guideLimit ->
         val favSet = favIds.toSet()
         val programsByKey = programs.groupBy { it.channelKey }
 
-        channels.take(100).map { channel ->
+        channels.take(guideLimit).map { channel ->
             val matched = programsByKey[channel.normalizedName]
                 ?: programsByKey[channel.id.substringBefore('.').lowercase()]
                 ?: emptyList()
@@ -229,13 +237,32 @@ class TvViewModel(application: Application) : AndroidViewModel(application) {
     private fun bootstrapInitialData() {
         viewModelScope.launch {
             val cachedCount = repository.getCachedChannelCount()
+            if (cachedCount == 0) {
+                repository.seedStarterChannelsIfEmpty()
+            }
+            val prefs = repository.getUserPrefsSnapshot()
             val staleThresholdMs = 12 * 60 * 60 * 1000L
-            val lastSync = userPrefs.value.lastChannelSyncMs
-            if (cachedCount == 0 || (System.currentTimeMillis() - lastSync) > staleThresholdMs) {
+            val afterSeedCount = repository.getCachedChannelCount()
+            val needsFullCatalog = afterSeedCount <= 20 ||
+                prefs.lastChannelSyncMs == 0L ||
+                (System.currentTimeMillis() - prefs.lastChannelSyncMs) > staleThresholdMs
+            if (needsFullCatalog) {
                 syncChannels(autoTriggerEpg = true)
             } else {
                 repository.pruneExpiredEpg()
             }
+        }
+    }
+
+    fun loadMoreChannels() {
+        _channelLimit.value = (_channelLimit.value + 400).coerceAtMost(6000)
+    }
+
+    fun loadMoreGuideRows() {
+        val next = (_guideLimit.value + 150).coerceAtMost(2000)
+        _guideLimit.value = next
+        if (next > _channelLimit.value) {
+            _channelLimit.value = next.coerceAtMost(6000)
         }
     }
 
@@ -412,6 +439,7 @@ class TvViewModel(application: Application) : AndroidViewModel(application) {
         val httpsOnly: Boolean,
         val country: String,
         val category: String,
-        val query: String
+        val query: String,
+        val limit: Int
     )
 }

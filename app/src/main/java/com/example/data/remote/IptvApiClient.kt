@@ -58,7 +58,11 @@ class IptvApiClient(
         "cbs news", "nbc news", "reuters", "nasa tv", "red bull tv",
         "arirang", "cgtn", "rai news", "rtve", "cbc news", "sbs ",
         "pbs ", "franceinfo", "cna", "wion", "trt world", "i24news",
-        "pluto tv", "samsung tv", "rakuten"
+        "pluto tv", "samsung tv", "rakuten", "plex", "lg channels",
+        "tagesschau", "canal 24", "tvp world", "telesur", "cnbc",
+        "cnn", "fox weather", "accuweather", "global news", "ctv news",
+        "abc australia", "rfi", "tv5monde", "rtp ", "nrk ", "svt ",
+        "yle ", "arte", "zdf", "das erste", "servustv", "kbs world"
     )
 
     suspend fun fetchWorldwideCatalog(
@@ -147,7 +151,7 @@ class IptvApiClient(
                 )
             )
 
-            sortedStreams.take(4).forEach { s ->
+            sortedStreams.take(6).forEach { s ->
                 mergedStreams.add(
                     StreamEntity(
                         channelId = meta.id,
@@ -165,6 +169,65 @@ class IptvApiClient(
             cleanCats.forEach { cat ->
                 categoryCounts[cat] = (categoryCounts[cat] ?: 0) + 1
             }
+        }
+
+        // Include valid streams whose channel ID was omitted from channels.json (expands global coverage)
+        val existingIds = mergedChannels.mapTo(HashSet(mergedChannels.size)) { it.id }
+        val extraStreams = streamsByChannel.entries
+            .filter { (id, list) -> id !in existingIds && list.isNotEmpty() }
+            .sortedBy { it.key.lowercase() }
+            .take(1500)
+        for ((id, rawList) in extraStreams) {
+            val sortedStreams = rawList.sortedWith(
+                compareByDescending<RawStream> { it.url.startsWith("https://", ignoreCase = true) }
+                    .thenByDescending { it.url.contains(".m3u8", ignoreCase = true) }
+                    .thenByDescending { qualityScore(it.quality) }
+            )
+            val best = sortedStreams.first()
+            val derivedName = best.title?.takeIf { it.isNotBlank() }
+                ?: id.substringBefore('.').replace(Regex("([a-z])([A-Z])"), "$1 $2").ifBlank { id }
+            val guessedCountry = id.substringAfterLast('.', "").uppercase()
+                .takeIf { it.length == 2 && it.all { ch -> ch in 'A'..'Z' } } ?: "INT"
+            val countryName = countriesMap[guessedCountry] ?: if (guessedCountry == "INT") "International" else guessedCountry
+
+            mergedChannels.add(
+                ChannelEntity(
+                    id = id,
+                    number = channelNumber++,
+                    name = derivedName,
+                    normalizedName = normalizeChannelKey(derivedName),
+                    country = guessedCountry,
+                    countryName = countryName,
+                    flagEmoji = countryCodeToFlag(guessedCountry),
+                    network = "",
+                    primaryCategory = "general",
+                    categoriesCsv = ",general,",
+                    logoUrl = logosMap[id],
+                    website = null,
+                    streamUrl = best.url,
+                    streamQuality = best.quality,
+                    streamReferrer = best.referrer,
+                    streamUserAgent = best.userAgent,
+                    streamCount = sortedStreams.size,
+                    isHttps = best.url.startsWith("https://", ignoreCase = true),
+                    isCustom = false
+                )
+            )
+            sortedStreams.take(6).forEach { s ->
+                mergedStreams.add(
+                    StreamEntity(
+                        channelId = id,
+                        url = s.url,
+                        title = s.title,
+                        quality = s.quality,
+                        referrer = s.referrer,
+                        userAgent = s.userAgent,
+                        isHttps = s.url.startsWith("https://", ignoreCase = true)
+                    )
+                )
+            }
+            countryCounts[guessedCountry] = (countryCounts[guessedCountry] ?: 0) + 1
+            categoryCounts["general"] = (categoryCounts["general"] ?: 0) + 1
         }
 
         val countries = countryCounts.map { (code, count) ->
@@ -206,71 +269,74 @@ class IptvApiClient(
             }
             val body = response.body ?: throw IllegalStateException("Empty playlist response")
             val reader = BufferedReader(InputStreamReader(body.byteStream(), Charsets.UTF_8))
-
-            val channels = ArrayList<ChannelEntity>()
-            val streams = ArrayList<StreamEntity>()
-            var pendingName: String? = null
-            var pendingLogo: String? = null
-            var pendingGroup: String? = null
-            var pendingTvgId: String? = null
-            var index = 9000
-
-            reader.forEachLine { rawLine ->
-                val line = rawLine.trim()
-                if (line.startsWith("#EXTINF:", ignoreCase = true)) {
-                    pendingName = line.substringAfterLast(',', "").trim().ifBlank { "Live Channel" }
-                    pendingLogo = extractM3uAttr(line, "tvg-logo")
-                    pendingGroup = extractM3uAttr(line, "group-title")?.lowercase()?.trim()?.ifBlank { "custom" } ?: "custom"
-                    pendingTvgId = extractM3uAttr(line, "tvg-id")
-                } else if (line.isNotEmpty() && !line.startsWith("#")) {
-                    if (line.startsWith("https://", ignoreCase = true) || line.startsWith("http://", ignoreCase = true)) {
-                        val name = pendingName ?: "Stream ${index - 8999}"
-                        val id = pendingTvgId?.ifBlank { null } ?: "custom_${line.hashCode()}"
-                        val cat = pendingGroup ?: "custom"
-                        val isHttps = line.startsWith("https://", ignoreCase = true)
-                        channels.add(
-                            ChannelEntity(
-                                id = id,
-                                number = index++,
-                                name = name,
-                                normalizedName = normalizeChannelKey(name),
-                                country = "INT",
-                                countryName = "Custom Playlist",
-                                flagEmoji = "📡",
-                                network = "Custom M3U",
-                                primaryCategory = cat,
-                                categoriesCsv = ",$cat,custom,",
-                                logoUrl = pendingLogo?.takeIf { it.startsWith("http") },
-                                website = null,
-                                streamUrl = line,
-                                streamQuality = null,
-                                streamReferrer = null,
-                                streamUserAgent = null,
-                                streamCount = 1,
-                                isHttps = isHttps,
-                                isCustom = true
-                            )
-                        )
-                        streams.add(
-                            StreamEntity(
-                                channelId = id,
-                                url = line,
-                                title = name,
-                                quality = null,
-                                referrer = null,
-                                userAgent = null,
-                                isHttps = isHttps
-                            )
-                        )
-                    }
-                    pendingName = null
-                    pendingLogo = null
-                    pendingGroup = null
-                    pendingTvgId = null
-                }
-            }
-            channels to streams
+            parseM3uReader(reader)
         }
+    }
+
+    fun parseM3uReader(reader: BufferedReader): Pair<List<ChannelEntity>, List<StreamEntity>> {
+        val channels = ArrayList<ChannelEntity>()
+        val streams = ArrayList<StreamEntity>()
+        var pendingName: String? = null
+        var pendingLogo: String? = null
+        var pendingGroup: String? = null
+        var pendingTvgId: String? = null
+        var index = 9000
+
+        reader.forEachLine { rawLine ->
+            val line = rawLine.trim()
+            if (line.startsWith("#EXTINF:", ignoreCase = true)) {
+                pendingName = line.substringAfterLast(',', "").trim().ifBlank { "Live Channel" }
+                pendingLogo = extractM3uAttr(line, "tvg-logo")
+                pendingGroup = extractM3uAttr(line, "group-title")?.lowercase()?.trim()?.ifBlank { "custom" } ?: "custom"
+                pendingTvgId = extractM3uAttr(line, "tvg-id")
+            } else if (line.isNotEmpty() && !line.startsWith("#")) {
+                if (line.startsWith("https://", ignoreCase = true) || line.startsWith("http://", ignoreCase = true)) {
+                    val name = pendingName ?: "Stream ${index - 8999}"
+                    val id = pendingTvgId?.ifBlank { null } ?: "custom_${line.hashCode()}"
+                    val cat = pendingGroup ?: "custom"
+                    val isHttps = line.startsWith("https://", ignoreCase = true)
+                    channels.add(
+                        ChannelEntity(
+                            id = id,
+                            number = index++,
+                            name = name,
+                            normalizedName = normalizeChannelKey(name),
+                            country = "INT",
+                            countryName = "Custom Playlist",
+                            flagEmoji = "📡",
+                            network = "Custom M3U",
+                            primaryCategory = cat,
+                            categoriesCsv = ",$cat,custom,",
+                            logoUrl = pendingLogo?.takeIf { it.startsWith("http") },
+                            website = null,
+                            streamUrl = line,
+                            streamQuality = null,
+                            streamReferrer = null,
+                            streamUserAgent = null,
+                            streamCount = 1,
+                            isHttps = isHttps,
+                            isCustom = true
+                        )
+                    )
+                    streams.add(
+                        StreamEntity(
+                            channelId = id,
+                            url = line,
+                            title = name,
+                            quality = null,
+                            referrer = null,
+                            userAgent = null,
+                            isHttps = isHttps
+                        )
+                    )
+                }
+                pendingName = null
+                pendingLogo = null
+                pendingGroup = null
+                pendingTvgId = null
+            }
+        }
+        return channels to streams
     }
 
     private fun extractM3uAttr(line: String, attr: String): String? {
@@ -352,12 +418,14 @@ class IptvApiClient(
                     }
                 }
                 reader.endObject()
-                if (!channel.isNullOrBlank() && !url.isNullOrBlank() && url.startsWith("https://", ignoreCase = true)) {
-                    map.getOrPut(channel) { ArrayList(2) }.add(
+                val isPlayableUrl = !url.isNullOrBlank() &&
+                    (url.startsWith("https://", ignoreCase = true) || url.startsWith("http://", ignoreCase = true))
+                if (!channel.isNullOrBlank() && isPlayableUrl) {
+                    map.getOrPut(channel) { ArrayList(3) }.add(
                         RawStream(
                             channelId = channel,
                             title = title,
-                            url = url,
+                            url = url!!,
                             quality = quality,
                             referrer = referrer,
                             userAgent = userAgent

@@ -85,11 +85,16 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
+import androidx.media3.common.VideoSize
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DefaultHttpDataSource
+import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.hls.HlsMediaSource
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
@@ -146,14 +151,38 @@ fun PlayerScreen(
     var showControls by remember { mutableStateOf(true) }
     var showDrawer by remember { mutableStateOf(false) }
     var interactionTick by remember { mutableIntStateOf(0) }
+    var detectedResolution by remember(streamUrl) { mutableStateOf<String?>(null) }
     val rootFocusRequester = remember { FocusRequester() }
+    val lifecycleOwner = LocalLifecycleOwner.current
 
     val exoPlayer = remember(context) {
+        val loadControl = DefaultLoadControl.Builder()
+            .setBufferDurationsMs(
+                10_000, // min buffer
+                30_000, // max buffer
+                1_500,  // fast start for channel zapping
+                2_500   // rebuffer resume
+            )
+            .build()
         ExoPlayer.Builder(context)
+            .setLoadControl(loadControl)
             .build()
             .apply {
                 playWhenReady = true
             }
+    }
+
+    // Pause audio on background / resume cleanly on return (prevents blasting audio after pressing Home)
+    DisposableEffect(lifecycleOwner, exoPlayer) {
+        val observer = LifecycleEventObserver { _, event ->
+            when (event) {
+                Lifecycle.Event.ON_STOP -> exoPlayer.pause()
+                Lifecycle.Event.ON_START -> if (playbackError == null) exoPlayer.play()
+                else -> Unit
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
     // Keep screen awake during live TV playback & cleanly release ExoPlayer
@@ -230,6 +259,18 @@ fun PlayerScreen(
                 }
             }
 
+            override fun onVideoSizeChanged(videoSize: VideoSize) {
+                if (videoSize.height > 0) {
+                    detectedResolution = when {
+                        videoSize.height >= 2000 -> "4K"
+                        videoSize.height >= 1000 -> "1080p"
+                        videoSize.height >= 700 -> "720p"
+                        videoSize.height >= 460 -> "480p"
+                        else -> "${videoSize.height}p"
+                    }
+                }
+            }
+
             override fun onPlayerError(error: PlaybackException) {
                 isBuffering = false
                 if (!autoFailoverAttempted && playerState.streams.size > 1) {
@@ -244,6 +285,22 @@ fun PlayerScreen(
         }
         exoPlayer.addListener(listener)
         onDispose { exoPlayer.removeListener(listener) }
+    }
+
+    // Watchdog: prevent infinite spinner on unresponsive public streams on real devices
+    LaunchedEffect(streamUrl, isBuffering, retryCounter) {
+        if (isBuffering && playbackError == null) {
+            delay(18_000L)
+            if (isBuffering && playbackError == null) {
+                if (!autoFailoverAttempted && playerState.streams.size > 1) {
+                    autoFailoverAttempted = true
+                    if (onSwitchAlternateStream()) return@LaunchedEffect
+                }
+                isBuffering = false
+                playbackError = "Stream timed out. This channel may be offline or geo-restricted."
+                showControls = true
+            }
+        }
     }
 
     // Auto-hide OSD overlay after 5 seconds when playing smoothly
@@ -310,6 +367,21 @@ fun PlayerScreen(
                                 showControls = true
                                 return@onPreviewKeyEvent true
                             }
+                        }
+                        KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE -> {
+                            if (exoPlayer.isPlaying) exoPlayer.pause() else exoPlayer.play()
+                            showControls = true
+                            return@onPreviewKeyEvent true
+                        }
+                        KeyEvent.KEYCODE_MEDIA_PLAY -> {
+                            exoPlayer.play()
+                            showControls = true
+                            return@onPreviewKeyEvent true
+                        }
+                        KeyEvent.KEYCODE_MEDIA_PAUSE -> {
+                            exoPlayer.pause()
+                            showControls = true
+                            return@onPreviewKeyEvent true
                         }
                     }
                 }
@@ -512,7 +584,7 @@ fun PlayerScreen(
                         Spacer(modifier = Modifier.width(6.dp))
                         LiveBadge()
                         Spacer(modifier = Modifier.width(10.dp))
-                        QualityBadge(quality = playerState.activeStream?.quality ?: channel.streamQuality)
+                        QualityBadge(quality = detectedResolution ?: playerState.activeStream?.quality ?: channel.streamQuality)
                         Spacer(modifier = Modifier.width(10.dp))
                         Text(
                             text = formatTimeShort(nowMs),
@@ -757,7 +829,7 @@ fun PlayerScreen(
                         verticalArrangement = Arrangement.spacedBy(8.dp),
                         contentPadding = PaddingValues(bottom = 16.dp)
                     ) {
-                        items(zapChannels.take(60), key = { it.id }) { ch ->
+                        items(zapChannels.take(250), key = { it.id }) { ch ->
                             val isActive = ch.id == channel.id
                             TvFocusableCard(
                                 onClick = {

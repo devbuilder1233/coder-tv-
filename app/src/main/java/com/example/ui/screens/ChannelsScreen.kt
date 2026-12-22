@@ -71,12 +71,14 @@ fun ChannelsScreen(
     selectedCategory: String,
     selectedCountry: String,
     searchQuery: String,
+    totalChannelCount: Int,
     onSearchChange: (String) -> Unit,
     onSelectCategory: (String) -> Unit,
     onClearCountry: () -> Unit,
     onClearAllFilters: () -> Unit,
     onPlayChannel: (ChannelEntity) -> Unit,
     onToggleFavorite: (String) -> Unit,
+    onLoadMore: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     BoxWithConstraints(
@@ -109,7 +111,7 @@ fun ChannelsScreen(
                         color = TextPrimary
                     )
                     Text(
-                        text = "${channels.size} live",
+                        text = "${channels.size} / $totalChannelCount",
                         style = MaterialTheme.typography.labelMedium,
                         color = SignalCyan
                     )
@@ -265,6 +267,33 @@ fun ChannelsScreen(
                             onPlay = { onPlayChannel(channel) },
                             onToggleFavorite = { onToggleFavorite(channel.id) }
                         )
+                    }
+                    if (selectedCountry.isEmpty() && selectedCategory.isEmpty() && searchQuery.isEmpty() && channels.size < totalChannelCount) {
+                        item(
+                            key = "load_more_channels",
+                            span = { androidx.compose.foundation.lazy.grid.GridItemSpan(maxLineSpan) }
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(vertical = 12.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                androidx.compose.material3.OutlinedButton(
+                                    onClick = onLoadMore,
+                                    border = androidx.compose.foundation.BorderStroke(1.dp, SignalCyan),
+                                    modifier = Modifier
+                                        .height(48.dp)
+                                        .testTag("channels_load_more_button")
+                                ) {
+                                    Text(
+                                        text = "Load More Channels (+400)",
+                                        style = MaterialTheme.typography.labelLarge,
+                                        color = SignalCyan
+                                    )
+                                }
+                            }
+                        }
                     }
                 }
             }
